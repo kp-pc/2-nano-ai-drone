@@ -1,0 +1,10 @@
+[package]
+name = "protocol"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+postcard = "1.2"
+crc16 = "0.3"
+cobs = "0.5.1"
+defmt = "1.2.0"

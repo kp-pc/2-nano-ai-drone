@@ -1,0 +1,6 @@
+[workspace]
+resolver = "1"
+members = ["protocol", "firmware", "companion", "sim"]
+
+[profile.dev]
+opt-level = 3

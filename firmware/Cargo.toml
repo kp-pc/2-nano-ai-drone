@@ -1,0 +1,10 @@
+[package]
+name = "firmware"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+defmt = "1.2.0"
+embedded-hal = "0.2"
+nb = "1.0"
+panic-abort = "0.1"
