@@ -1,3 +1,0 @@
-cargo:rustc-link-search=/opt/data/2-nano-ai-drone/target/debug/build/defmt/a301aa35d7ab8416/out
-cargo:rustc-check-cfg=cfg(c_variadic)
-cargo:rustc-check-cfg=cfg(no_cas)
