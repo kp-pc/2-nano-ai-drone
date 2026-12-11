@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-postcard = { version = "1.2", features = ["alloc"] }
+postcard = { version = "1.2", features = ["use-std"] }
 crc16 = "0.3"
 cobs = "0.5.1"
 defmt = "1.2.0"

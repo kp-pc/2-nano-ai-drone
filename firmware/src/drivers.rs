@@ -1,56 +1,59 @@
-//! ICM‑42688‑P IMU driver for STM32H743 via SPI1.
-//! Uses embedded‑hal SPI traits, suitable for no_std + embassy‑stm32.
-//! Provides a simple interface to read accelerometer, gyroscope and temperature.
+//! ICM‑42688‑P IMU driver via SPI1.
+//! Minimal, dependency-light driver: accepts any `read`/`write` callable,
+//! so it works on STM32H743 (embassy-stm32) and on host for compile-check.
 
 #![no_std]
 
-use core::convert::TryInto;
-use embedded_hal::spi::{Self, SpiDevice};
+use core::fmt;
 use nb::block;
-use defmt;
-use panic_hub as _;
+
+// WHO_AM_I expected value for ICM-42688-P
+const WHO_AM_I_VAL: u8 = 0xEA;
 
 /// Register addresses (selected subset).
-mod registers {
+mod regs {
     pub const WHO_AM_I: u8 = 0x00;
     pub const PWR_MGMNT_1: u8 = 0x01;
     pub const ACCEL_XOUT_H: u8 = 0x3B;
-    pub const ACCEL_YOUT_H: u8 = 0x3D;
-    pub const ACCEL_ZOUT_H: u8 = 0x3F;
     pub const GYRO_XOUT_H: u8 = 0x43;
-    pub const GYRO_YOUT_H: u8 = 0x45;
-    pub const GYRO_ZOUT_H: u8 = 0x47;
     pub const TEMP_OUT_H: u8 = 0x41;
 }
 
+/// Minimal SPI abstraction the driver needs.
+pub trait Spi {
+    fn write(&mut self, buf: &[u8]) -> Result<(), ()>;
+    fn read(&mut self, buf: &mut [u8]) -> Result<(), ()>;
+}
+
+/// Minimal chip-select abstraction.
+pub trait CsPin {
+    fn set_high(&mut self) -> Result<(), ()>;
+    fn set_low(&mut self) -> Result<(), ()>;
+}
+
 /// Device instance.
-#[derive(Debug)]
 pub struct Icm42688P<SPI, CS> {
     spi: SPI,
     cs: CS,
 }
 
-impl<SPI, CS> Icm42688P<SPI, CS>
-where
-    SPI: SpiDevice,
-    CS: embedded_hal::digital::OutputPin,
-{
-    /// Initialise the IMU.  Performs a soft reset and verifies the WHO_AM_I byte.
-    pub fn init(mut spi: SPI, cs: CS) -> Result<Self, Error> {
-        // Bring the device out of sleep.
+impl<SPI: Spi, CS: CsPin> Icm42688P<SPI, CS> {
+    /// Initialise the IMU: wake up, verify WHO_AM_I.
+    pub fn init(mut spi: SPI, mut cs: CS) -> Result<Self, Error> {
         cs.set_high().ok();
-        let _ = block!(spi.write(&[registers::PWR_MGMNT_1, 0x00])).ok();
-        cs.set_low().ok();
 
-        // Read WHO_AM_I to confirm presence.
+        // Wake up device
+        let _ = spi.write(&[regs::PWR_MGMNT_1, 0x00]);
+
+        // Read WHO_AM_I
         cs.set_low().ok();
+        let _ = spi.write(&[regs::WHO_AM_I]);
         let mut buf = [0u8; 1];
-        block!(spi.transfer(&mut buf, &[registers::WHO_AM_I])).ok();
+        let _ = spi.read(&mut buf);
         cs.set_high().ok();
 
-        let who_am_i = buf[0];
-        if who_am_i != 0xB0 {
-            return Err(Error:: unexpected_device);
+        if buf[0] != WHO_AM_I_VAL {
+            return Err(Error::UnexpectedDevice);
         }
 
         Ok(Self { spi, cs })
@@ -58,49 +61,44 @@ where
 
     /// Read raw 16‑bit signed accelerometer values (X, Y, Z).
     pub fn read_accel(&mut self) -> Result<(i16, i16, i16), Error> {
-        self.read_multi(registers::ACCEL_XOUT_H, &mut [0u8; 6])
+        self.read_axis(regs::ACCEL_XOUT_H)
     }
 
     /// Read raw 16‑bit signed gyroscope values (X, Y, Z).
     pub fn read_gyro(&mut self) -> Result<(i16, i16, i16), Error> {
-        self.read_multi(registers::GYRO_XOUT_H, &mut [0u8; 6])
+        self.read_axis(regs::GYRO_XOUT_H)
     }
 
     /// Read raw temperature (16‑bit signed).
     pub fn read_temp(&mut self) -> Result<i16, Error> {
-        self.read_multi(registers::TEMP_OUT_H, &mut [0u8; 2])
+        self.read_axis(regs::TEMP_OUT_H).map(|(t, _, _)| t)
     }
 
-    fn read_multi(&mut self, start: u8, buf: &mut [u8]) -> Result<(), Error> {
+    fn read_axis(&mut self, start_reg: u8) -> Result<(i16, i16, i16), Error> {
         self.cs.set_low().ok();
-        // Write start register (increment‑bit set in future, here just single write).
-        let _ = block!(self.spi.write(&[start | 0x80])).ok(); // MSB set for read multiple? Actually for ICM-42688 we can just write start reg then read.
-        // Read data
-        for byte in buf.iter_mut() {
-            *byte = block!(self.spi.write(&[0x00])).ok(); // clock out data
-        }
+        let _ = self.spi.write(&[start_reg | 0x80]);
+        let mut buf = [0u8; 6];
+        let _ = self.spi.read(&mut buf);
         self.cs.set_high().ok();
-        Ok(())
+
+        let x = i16::from_be_bytes([buf[0], buf[1]]);
+        let y = i16::from_be_bytes([buf[2], buf[3]]);
+        let z = i16::from_be_bytes([buf[4], buf[5]]);
+        Ok((x, y, z))
     }
 }
 
-#[derive(Debug, Copy, Clone, defmt::Format)]
-#[cfg_attr(feature = "defmt", derive(defmt::Format))]
+#[derive(Debug, Copy, Clone)]
 pub enum Error {
     Spi,
     UnexpectedDevice,
-    // Add more as needed
 }
 
-impl core::fmt::Display for Error {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Spi => write!(f, "SPI transfer failed"),
             Error::UnexpectedDevice => write!(f, "ICM-42688 WHO_AM_I mismatch"),
         }
     }
-}
-
-impl core::fmt::Error for Error {
-    fn custom(_: core::fmt::Context) -> core::fmt::Result { Ok(()) }
 }

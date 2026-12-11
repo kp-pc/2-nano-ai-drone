@@ -61,7 +61,7 @@ fn crc16_compute(data: &[u8]) -> u16 {
 /// Layout: 0xA5 | SchemaVer(1) | SrcNode(1) | DstNode(1) | Seq(1) | postcard payload | CRC16(2) | 0x00
 pub fn encode_frame(src: u8, dst: u8, seq: u8, msg: &UniversalMsg) -> Vec<u8> {
     // postcard encode
-    let postcard_bytes = postcard::ser::to_stdvec(msg).expect("postcard encode fail");
+    let postcard_bytes = postcard::to_stdvec(msg).expect("postcard encode fail");
 
     let mut payload = Vec::new();
     payload.push(0xA5); // magic start
