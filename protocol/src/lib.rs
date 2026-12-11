@@ -1,9 +1,8 @@
-// protocol/src/lib.rs — Universal COBS + CRC16 + postcard binary frame crate
-// 0xA5 | SchemaVer | SrcNode | DstNode | Seq | UniversalMsg | CRC16 | 0x00
-
-#![no_std]
-
-core::include_bytes!("postcard_wire.rs");
+//! Universal COBS + CRC16 + postcard binary frame crate
+//!
+//! Wire format: `0xA5 | SchemaVer(1) | SrcNode(1) | DstNode(1) | Seq(1) |
+//! payload | CRC16(2) | 0x00`
+//!
 
 mod postcard_wire;
 
